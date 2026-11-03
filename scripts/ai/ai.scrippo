@@ -1,0 +1,44 @@
+#! /usr/bin/env scrippo
+
+.fw(
+     prompt<str>
+     [-m<str {gpt-oss rune nemotron}>]
+)
+     model="accounts/fireworks/models/gpt-oss-120b"
+     case $m
+          gpt-oss)
+               model="accounts/fireworks/models/gpt-oss-120b"
+          rune)
+               model="accounts/fireworks/models/rune"
+          nemotron)
+               model="accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
+
+     local response content
+     response=$(curl -sS -X POST "https://api.fireworks.ai/inference/v1/chat/completions" \
+     -H "Authorization: Bearer $(cat ~/.creds/sk/fireworks)" \
+     -H "Content-Type: application/json" \
+     -d "$(jq -n --arg message "$prompt" --arg model "$model" '{model: $model, messages: [{role: "user", content: $message}], max_tokens: 2048}')") || return 1
+     content=$(jq -r '.choices[0].message.content // empty' <<<"$response")
+     if -z "$content"
+          echo "$response" >&2
+          return 1
+     printf '%s\n' "$content"
+
+.oai(
+     prompt<str>
+)
+     codex exec --skip-git-repo-check -m gpt-6-luna -c model_reasoning_effort='"low"' -c service_tier='"fast"' -c 'features.fast_mode=true' "$prompt" 2>/dev/null
+
+
+.ant(prompt<str>)
+     claude --model haiku -p "$prompt"
+
+.goog(prompt<str> [-m<str {gemini gpt}>])
+     model="gemini-3.8-flash-low"
+     case $m
+          gemini)
+               model="gemini-3.8-flash-low"
+          gpt)
+               model="gpt-4o-mini"
+
+     agy --model "$model" -p "$prompt"

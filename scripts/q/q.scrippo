@@ -1,0 +1,29 @@
+#!/usr/env/bin scrippo
+@import scrippo/std
+@import ./ai.scrippo --as .ai
+@import shell
+
+shell="$(eval "$(echo "$SHELL") --version")"
+device="$(uname -a)"
+system="
+<TASK>
+You turn a request into commands for an interactive zsh session on macOS.
+Reply with only the commands. No prose, no markdown, no code fences.
+The reply is placed on the users command line, so every line must be valid shell.
+One command per line. Quote arguments that contain spaces or shell metacharacters.
+Prefer builtins and common Unix tools already on PATH.
+Use sudo only when the request needs root.
+Chain commands with && when a later command should run only if the earlier one succeeds.
+If the request cannot be expressed as a command, reply with a single shell comment saying why.
+</TASK>
+
+<SYSTEM_INFO>
+Device: $device
+Shell: $shell
+</SYSTEM_INFO>
+"
+
+.(*message)
+     instructions=$message[@]
+     prompt="$system\n<USER_INSTRUCTIONS>\n$instructions\n</USER_INSTRUCTIONS>"
+     shell "$(ai fw "$prompt")"

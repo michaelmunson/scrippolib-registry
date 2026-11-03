@@ -1,0 +1,4 @@
+#! /usr/bin/env scrippo
+.(*value)
+    tocopy="${value[@]}"
+    printf '%s' "$tocopy" | pbcopy
