@@ -1,4 +1,11 @@
 #! /usr/bin/env scrippo
+@info
+  --name ai
+  --version 0.1.0
+  --description "Ask a Fireworks-hosted model a question (ai fw <prompt>)"
+  --script
+
+
 
 .fw(
      prompt<str>
@@ -26,6 +33,7 @@
 
 .oai(
      prompt<str>
+     [-m<str>]
 )
      codex exec --skip-git-repo-check -m gpt-6-luna -c model_reasoning_effort='"low"' -c service_tier='"fast"' -c 'features.fast_mode=true' "$prompt" 2>/dev/null
 

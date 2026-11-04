@@ -1,4 +1,9 @@
 #! /usr/bin/env scrippo
+@info
+  --name copy
+  --version 0.1.0
+  --description "Copy the arguments to the macOS clipboard"
+  --script
 .(*value)
     tocopy="${value[@]}"
     printf '%s' "$tocopy" | pbcopy

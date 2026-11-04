@@ -1,6 +1,11 @@
 #!/usr/env/bin scrippo
+@info
+  --name q
+  --version 0.1.0
+  --description "Turn a request into shell commands and queue them on the command line"
+  --script
 @import scrippo/std
-@import ./ai.scrippo --as .ai
+@import ../ai/ai.scrippo --as .ai
 @import shell
 
 shell="$(eval "$(echo "$SHELL") --version")"
