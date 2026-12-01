@@ -1,11 +1,39 @@
 #! /usr/bin/env scrippo
 @info
   --name ai
-  --version 0.1.0
+  --version 0.2.0
   --description "Ask a Fireworks-hosted model a question (ai fw <prompt>)"
   --script
 
+@import scrippo/*
+@import config
 
+config --init "~/.scrippo/configs/ai.config.json"
+     -f env_file ""
+
+load_fireworks_key()
+     local env_file
+     env_file=$(config env_file)
+     if [[ $env_file == "~/"* ]]
+          env_file="$HOME/${env_file#"~/"}"
+     if -n "$env_file"
+          if [[ $env_file != /* || ! -f $env_file ]]
+               throw 1 "env_file must be the absolute path of an existing file: $env_file"
+          # sourced in a subshell so the .env cannot overwrite script variables
+          FIREWORKS_API_KEY=$(source "$env_file" >/dev/null && printf '%s' "$FIREWORKS_API_KEY")
+     if -z "$FIREWORKS_API_KEY"
+          throw 1 "FIREWORKS_API_KEY is not set. Export it, or run: ai configure <path-to-.env>"
+
+#? Set the .env file that provides FIREWORKS_API_KEY
+.configure(
+     [path<str>] #? path to the .env file; omit to edit the config interactively
+)
+     if -z "$path"
+          config --interactive
+     else
+          if ! -f "$path"
+               throw 1 "No such file: $path"
+          config env_file="$(realpath "$path")"
 
 .fw(
      prompt<str>
@@ -20,9 +48,11 @@
           nemotron)
                model="accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
 
+     load_fireworks_key
+
      local response content
      response=$(curl -sS -X POST "https://api.fireworks.ai/inference/v1/chat/completions" \
-     -H "Authorization: Bearer $(cat ~/.creds/sk/fireworks)" \
+     -H "Authorization: Bearer $FIREWORKS_API_KEY" \
      -H "Content-Type: application/json" \
      -d "$(jq -n --arg message "$prompt" --arg model "$model" '{model: $model, messages: [{role: "user", content: $message}], max_tokens: 2048}')") || return 1
      content=$(jq -r '.choices[0].message.content // empty' <<<"$response")
