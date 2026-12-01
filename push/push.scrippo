@@ -1,7 +1,7 @@
 #! /usr/bin/env scrippo
 @info
 	--name push
-	--version 0.1.1
+	--version 0.2.0
 	--description "Stage, commit and push the current git repository interactively"
 
 @import scrippo/*
@@ -9,40 +9,187 @@
 
 config --init push
 	-f ai.enabled false
-	-f ai.provider "claude"
+	-f ai.provider "fw"
+	-f ai.model ""
 
-git_push(message<str>)
-	status=$(git status)
+MAX_PROMPT<const int>=48000
 
-	git status
-	if [[ $status =~ "Changes not staged for commit:" ]]
-		input "Stage Changes" --confirm -v stage
-		if $stage
-			git add .
+has_upstream()
+	git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1
+
+unpushed_count()
+	if has_upstream
+		git rev-list --count '@{u}..HEAD'
+	else
+		-> 1
+
+remote_name()
+	if git remote | grep -qx origin
+		-> origin
+	else
+		git remote | sed -n '1p'
+
+ai_generate(prompt<str> provider<str> [model<str>])
+	local subcmd=""
+	case $provider
+		fw | fireworks)
+			subcmd="fw"
+		ant | anthropic | claude)
+			subcmd="ant"
+		oai | openai | codex)
+			subcmd="oai"
+		goog | google | gemini)
+			subcmd="goog"
+		*)
+			throw 1 "Unknown ai.provider '$provider' (expected fw, ant, oai, or goog)"
+
+	local target
+	target="$(here)/../ai/ai.scrippo"
+	if [[ ! -f $target ]]
+		target="ai"
+
+	if [[ -n $model && $subcmd != ant ]]
+		scrippo "$target" "$subcmd" -m "$model" -- "$prompt"
+	else
+		scrippo "$target" "$subcmd" -- "$prompt"
+
+craft_commit_message(provider<str> [model<str>])
+	local recent stat diff header prompt raw msg
+	recent=$(git log -8 --oneline 2>/dev/null || true)
+	stat=$(git diff --cached --stat)
+	diff=$(git diff --cached)
+
+	header="Write a git commit message for the following changes.\nMatch the style of the recent commits if they are present.\nRules:\n- One subject line, max 72 characters\n- Optional body after a blank line: 1-2 sentences focused on why, not what\n- No conventional-commit prefixes, markdown, quotes, or extra commentary\n- Output only the commit message"
+	printf -v prompt '%b\n\nRecent commits:\n%s\n\nstaged summary:\n%s\n\ndiff:\n%s' "$header" "${recent:-none}" "$stat" "$diff"
+
+	if (( ${#prompt} > MAX_PROMPT ))
+		prompt="${prompt:0:MAX_PROMPT}"$'\n\n[truncated]'
+
+	prt -s dim "Generating commit message..." >&2
+	if -n "$model"
+		raw=$(ai_generate -- "$prompt" "$provider" "$model") || throw 1 "Failed to generate commit message."
+	else
+		raw=$(ai_generate -- "$prompt" "$provider") || throw 1 "Failed to generate commit message."
+
+	msg=$(printf '%s\n' "$raw" | awk 'NR==1 && /^```/ { next } /^```[[:alnum:]]*$/ { next } { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if (length($0) > 0) found=1; if (found) { lines[++n]=$0; if (length($0) > 0) last=n } } END { for (i=1; i<=last; i++) print lines[i] }')
+
+	if -z "$msg"
+		throw 1 "AI returned an empty commit message."
+
+	printf '%s\n' "$msg"
+
+git_push([message<str>] [use_ai<bool=false>] [provider<str>] [model<str>])
+	if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1
+		throw 1 "Not a git repository."
+
+	local porcelain stage="" confpush=""
+	porcelain=$(git status --porcelain)
+
+	if -n "$porcelain"
+		git status
+
+		if printf '%s\n' "$porcelain" | grep -qE '^\?\? |^.[^ ] '
+			input "Stage all changes?" --confirm -v stage
+			if $stage
+				git add -A
+			else
+				if ! printf '%s\n' "$porcelain" | grep -qE '^[^ ?]. '
+					throw 1 "Changes not staged."
+				prt -s dim "Committing staged changes only."
+
+		if -n "$message"
+			if ! git commit -m "$message"
+				throw 1 "Commit failed."
+		elif $use_ai
+			local msg tmp commit_status=0
+			if -n "$model"
+				msg=$(craft_commit_message -- "$provider" "$model") || exit 1
+			else
+				msg=$(craft_commit_message -- "$provider") || exit 1
+			tmp=$(mktemp)
+			trap "rm -f $(printf '%q' "$tmp")" EXIT
+			printf '%s\n' "$msg" > "$tmp"
+			if ! git commit --edit -F "$tmp"
+				commit_status=1
+			rm -f "$tmp"
+			trap - EXIT
+			if (( commit_status != 0 ))
+				throw 1 "Commit aborted."
 		else
-			throw 1 "Changes not staged"
+			local msg=""
+			while -z "$msg"
+				input "Commit message:" -v msg
+				if -z "$msg"
+					prt -s red "Commit message cannot be empty"
+			if ! git commit -m "$msg"
+				throw 1 "Commit failed."
+	else
+		prt -s dim "Working tree clean."
 
-	msg=$1
+	if ! git rev-parse --verify HEAD >/dev/null 2>&1
+		-> "Nothing to push."
+		return 0
 
-	while -z $msg
-		input "Commit message:" -v msg
-		if -z $msg
-			prt -s red "Commit message cannot be empty"
+	if has_upstream && [[ $(unpushed_count) -eq 0 ]]
+		-> "Nothing to push."
+		return 0
 
+	input "Push to remote?" --confirm -v confpush
+	if ! $confpush
+		-> "Not pushing."
+		return 0
 
-	git commit -m "$msg"
+	local remote
+	remote=$(remote_name)
+	if -z "$remote"
+		throw 1 "No remote configured."
 
-	input "Push to remote" --confirm -v confpush
-	if $confpush
+	if has_upstream
 		git push
 	else
-		throw 1 "Changes not pushed"
+		local branch
+		branch=$(git rev-parse --abbrev-ref HEAD)
+		if [[ $branch == HEAD ]]
+			throw 1 "Cannot push detached HEAD."
+		git push -u "$remote" "$branch"
 
 configure()
 	config --interactive
+
 .(
-	[-m / --message<str>]
-	[--configure]
+	[-m / --message<str>] #? commit message (skips prompt and AI)
+	[
+		-a / --ai #? generate commit message with AI
+	] | [
+		--no-ai #? enter commit message manually even if AI is enabled
+	]
+	[-p / --provider<str>] #? AI provider override (fw, ant, oai, goog)
+	[--model<str>] #? AI model override
+	[--configure] #? edit push configuration interactively
 )
 	if $configure
 		configure
+		return 0
+
+	local ai_enabled="" ai_provider="" ai_model=""
+	config --assign ai.enabled:ai_enabled ai.provider:ai_provider ai.model:ai_model
+
+	use_ai<bool>=false
+	if $ai
+		use_ai=true
+	elif $no_ai
+		use_ai=false
+	elif -n "$provider" || -n "$model"
+		use_ai=true
+	elif $ai_enabled
+		use_ai=true
+
+	if -n "$provider"
+		if [[ $provider != "$ai_provider" ]]
+			ai_model=""
+		ai_provider=$provider
+
+	if -n "$model"
+		ai_model=$model
+
+	git_push -- "$message" "$use_ai" "$ai_provider" "$ai_model"

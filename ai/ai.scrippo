@@ -38,7 +38,7 @@ load_fireworks_key()
      prompt<str>
      [-m<str {gpt-oss rune nemotron}>]
 )
-     model="accounts/fireworks/models/gpt-oss-120b"
+     model="accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
      case $m
           gpt-oss)
                model="accounts/fireworks/models/gpt-oss-120b"
