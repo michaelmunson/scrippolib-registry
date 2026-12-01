@@ -1,12 +1,10 @@
-#!/usr/env/bin scrippo
+#! /usr/bin/env scrippo
 @info
   --name q
-  --version 0.1.0
+  --version 0.1.1
   --description "Turn a request into shell commands and queue them on the command line"
-  --script
 @import scrippo/*
-@import ../ai/ai.scrippo --as .ai
-@import shell
+@import ../shell/shell.scrippo
 
 shell="$(eval "$(echo "$SHELL") --version")"
 device="$(uname -a)"
@@ -31,4 +29,6 @@ Shell: $shell
 .(*message)
      instructions=$message[@]
      prompt="$system\n<USER_INSTRUCTIONS>\n$instructions\n</USER_INSTRUCTIONS>"
-     shell "$(ai fw "$prompt")"
+     # ai runs as its own program: when imported with --as, its helpers and config setup
+     # are not available to `ai fw`. here is this file's real directory, even through a link.
+     shell "$(scrippo "$(here)/../ai/ai.scrippo" fw "$prompt")"

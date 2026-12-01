@@ -1,9 +1,8 @@
 #! /usr/bin/env scrippo
 @info
 	--name push
-	--version 0.1.0
+	--version 0.1.1
 	--description "Stage, commit and push the current git repository interactively"
-	--script
 
 @import scrippo/*
 @import scrippo/config
