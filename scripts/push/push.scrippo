@@ -5,7 +5,7 @@
 	--description "Stage, commit and push the current git repository interactively"
 	--script
 
-@import scrippo/std
+@import scrippo/*
 @import scrippo/config
 
 config --init push
