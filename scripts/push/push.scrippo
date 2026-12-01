@@ -1,33 +1,49 @@
 #! /usr/bin/env scrippo
 @info
-  --name push
-  --version 0.1.0
-  --description "Stage, commit and push the current git repository interactively"
-  --script
+	--name push
+	--version 0.1.0
+	--description "Stage, commit and push the current git repository interactively"
+	--script
+
 @import scrippo/std
+@import scrippo/config
 
-status=$(git status)
+config --init push
+	-f ai.enabled false
+	-f ai.provider "claude" 
 
-git status
-if [[ $status =~ "Changes not staged for commit:" ]]
-  input "Stage Changes" --confirm -v stage
-  if $stage
-    git add .
-  else
-    throw 1 "Changes not staged"
+git_push(message<str>)
+	status=$(git status)
 
-msg=$1
+	git status
+	if [[ $status =~ "Changes not staged for commit:" ]]
+		input "Stage Changes" --confirm -v stage
+		if $stage
+			git add .
+		else
+			throw 1 "Changes not staged"
 
-while -z $msg
-  input "Commit message:" -v msg
-  if -z $msg
-    prt -s red "Commit message cannot be empty"
+	msg=$1
+
+	while -z $msg
+		input "Commit message:" -v msg
+		if -z $msg
+			prt -s red "Commit message cannot be empty"
 
 
-git commit -m "$msg"
+	git commit -m "$msg"
 
-input "Push to remote" --confirm -v confpush
-if $confpush
-  git push
-else
-  throw 1 "Changes not pushed"
+	input "Push to remote" --confirm -v confpush
+	if $confpush
+		git push
+	else
+		throw 1 "Changes not pushed"
+
+configure()
+	config --interactive
+.(
+	[-m / --message<str>]
+	[--configure]
+)
+	if $configure
+		configure
