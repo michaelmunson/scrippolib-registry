@@ -10,7 +10,7 @@
 
 config --init push
 	-f ai.enabled false
-	-f ai.provider "claude" 
+	-f ai.provider "claude"
 
 git_push(message<str>)
 	status=$(git status)

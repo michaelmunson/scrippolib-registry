@@ -5,6 +5,8 @@
   --description "Ask a Fireworks-hosted model a question (ai fw <prompt>)"
   --script
 
+@import scrippo/*
+
 
 
 .fw(
@@ -22,7 +24,7 @@
 
      local response content
      response=$(curl -sS -X POST "https://api.fireworks.ai/inference/v1/chat/completions" \
-     -H "Authorization: Bearer $(cat ~/.creds/sk/fireworks)" \
+     -H "Authorization: Bearer $FIREWORKS_API_KEY" \
      -H "Content-Type: application/json" \
      -d "$(jq -n --arg message "$prompt" --arg model "$model" '{model: $model, messages: [{role: "user", content: $message}], max_tokens: 2048}')") || return 1
      content=$(jq -r '.choices[0].message.content // empty' <<<"$response")

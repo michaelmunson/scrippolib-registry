@@ -1,0 +1,6 @@
+{
+  "ai": {
+    "enabled": true,
+    "provider": "claude"
+  }
+}
