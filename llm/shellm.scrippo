@@ -1,10 +1,13 @@
 #! /usr/bin/env scrippo
 @info
-  --name q
-  --version 0.1.1
-  --description "Turn a request into shell commands and queue them on the command line"
+  --name shellm
+  --version 0.1.2
+  --description "wombo(shell, llm): Turn a request into shell commands and queue them on the command line"
+
 @import scrippo/*
-@import ../shell/shell.scrippo
+@import scrippo/config
+@import shell
+@import ./llm.scrippo --as .llm
 
 shell="$(eval "$(echo "$SHELL") --version")"
 device="$(uname -a)"
@@ -26,9 +29,18 @@ Shell: $shell
 </SYSTEM_INFO>
 "
 
-.(*message)
-     instructions=$message[@]
-     prompt="$system\n<USER_INSTRUCTIONS>\n$instructions\n</USER_INSTRUCTIONS>"
-     # ai runs as its own program: when imported with --as, its helpers and config setup
-     # are not available to `ai fw`. here is this file's real directory, even through a link.
-     shell "$(scrippo "$(here)/../ai/ai.scrippo" fw "$prompt")"
+
+config --init push
+    -f ai.model "claude/claude-haiku-5-5"
+
+.configure()
+    config --interactive
+
+.(
+    *message
+)
+    instructions=$message[@]
+    prompt="$system\n<USER_INSTRUCTIONS>\n$instructions\n</USER_INSTRUCTIONS>"
+    model<str>="$(config ai.model)"
+    response<str>="$(llm --model "$model" "$prompt")" || return 1
+    shell "$response"

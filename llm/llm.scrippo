@@ -1,0 +1,80 @@
+#! /usr/bin/env scrippo
+@info
+  --name llm
+  --version 0.3.0
+  --description "Ask a model a question with --model provider/model"
+
+@import scrippo/io
+@import scrippo/config
+
+llm_fireworks(prompt<str> model<str> max_tokens<int> effort<str>)
+     env_file<str>="$(config env_file)"
+     if [[ $env_file == "~/"* ]]
+          env_file="$HOME/${env_file#"~/"}"
+     if -n "$env_file"
+          if [[ $env_file != /* || ! -f $env_file ]]
+               throw 1 "env_file must be the absolute path of an existing file: $env_file"
+          # Source in a subshell so the .env cannot overwrite script variables.
+          FIREWORKS_API_KEY=$(source "$env_file" >/dev/null && printf '%s' "$FIREWORKS_API_KEY") || return 1
+     if -z "$FIREWORKS_API_KEY"
+          throw 1 "FIREWORKS_API_KEY is not set. Export it, or set env_file with llm --configure."
+
+     payload<str>="$(jq -n --arg message "$prompt" --arg model "$model" --argjson max_tokens "$max_tokens" --arg effort "$effort" '{model: $model, messages: [{role: "user", content: $message}], max_tokens: $max_tokens, reasoning_effort: $effort}')" || return 1
+     response<str>
+     if ! response=$(curl --fail-with-body -sS -X POST "https://api.fireworks.ai/inference/v1/chat/completions" -H "Authorization: Bearer $FIREWORKS_API_KEY" -H "Content-Type: application/json" -d "$payload")
+          printf '%s\n' "$response" >&2
+          return 1
+     content<str>
+     if ! content=$(jq -er '.choices[0].message.content | select(type == "string" and length > 0)' <<<"$response")
+          printf '%s\n' "$response" >&2
+          return 1
+     printf '%s\n' "$content"
+
+#? Ask a model a question; defaults can be edited with --configure
+.(
+     [prompt<str>] #? question to send; required unless --configure is used
+     [--model<str>] #? codex/model, claude/model, agy/model, or fireworks/model
+     [--max-tokens<int>] #? positive output limit; a prompt instruction for Codex and agy
+     [--effort<str {low medium high xhigh max}>] #? reasoning effort supported by the selected model
+     [--configure] #? edit the default model, max_tokens, effort, and Fireworks env_file
+)
+     if $configure
+          if [[ -n $prompt || -n $model || -n $max_tokens || -n $effort ]]
+               throw 1 "Use llm --configure without a prompt or model options."
+     elif [[ -z ${prompt//[[:space:]]/} ]]
+          @usage
+
+     config --init llm
+          -f model "codex/gpt-6-luna"
+          -f max_tokens 2048
+          -f effort "low"
+          -f env_file ""
+
+     if $configure
+          config --interactive
+          return $?
+
+     model="${model:-$(config model)}"
+     max_tokens="${max_tokens:-$(config max_tokens)}"
+     effort="${effort:-$(config effort)}"
+     if [[ ! $max_tokens =~ ^[1-9][0-9]*$ ]]
+          throw 1 "max_tokens must be a positive integer."
+     case $effort
+          low | medium | high | xhigh | max) :
+          *) throw 1 "Unknown effort '$effort' (expected low, medium, high, xhigh, or max)."
+
+     if [[ $model != */* || -z ${model#*/} ]]
+          throw 1 "Use --model provider/model (codex, claude, agy, or fireworks)."
+     provider<str>="${model%%/*}"
+     model="${model#*/}"
+     case $provider
+          codex)
+               codex exec --skip-git-repo-check -m "$model" -c "model_reasoning_effort=\"$effort\"" -c 'service_tier="fast"' -c 'features.fast_mode=true' -- "$prompt"$'\n\n'"Keep your response within $max_tokens output tokens." 2>/dev/null
+          claude)
+               CLAUDE_CODE_MAX_OUTPUT_TOKENS="$max_tokens" CLAUDE_CODE_EFFORT_LEVEL="$effort" claude --model "$model" --effort "$effort" -p -- "$prompt"
+          agy)
+               agy --model "$model" --effort "$effort" -p "$prompt"$'\n\n'"Keep your response within $max_tokens output tokens."
+          fireworks)
+               llm_fireworks -- "$prompt" "$model" "$max_tokens" "$effort"
+          *)
+               throw 1 "Unknown provider '$provider' (expected codex, claude, agy, or fireworks)."

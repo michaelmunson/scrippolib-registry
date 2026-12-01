@@ -1,16 +1,16 @@
 #! /usr/bin/env scrippo
 @info
 	--name push
-	--version 0.2.0
+	--version 0.2.1
 	--description "Stage, commit and push the current git repository interactively"
 
 @import scrippo/*
 @import scrippo/config
+@import llm
 
 config --init push
 	-f ai.enabled false
-	-f ai.provider "fw"
-	-f ai.model ""
+	-f ai.model "codex/gpt-6-luna"
 
 MAX_PROMPT<const int>=48000
 
@@ -29,31 +29,15 @@ remote_name()
 	else
 		git remote | sed -n '1p'
 
-ai_generate(prompt<str> provider<str> [model<str>])
-	local subcmd=""
-	case $provider
-		fw | fireworks)
-			subcmd="fw"
-		ant | anthropic | claude)
-			subcmd="ant"
-		oai | openai | codex)
-			subcmd="oai"
-		goog | google | gemini)
-			subcmd="goog"
-		*)
-			throw 1 "Unknown ai.provider '$provider' (expected fw, ant, oai, or goog)"
-
+ai_generate(prompt<str> model<str>)
 	local target
-	target="$(here)/../ai/ai.scrippo"
+	target="$(here)/../llm/llm.scrippo"
 	if [[ ! -f $target ]]
-		target="ai"
+		target="llm"
 
-	if [[ -n $model && $subcmd != ant ]]
-		scrippo "$target" "$subcmd" -m "$model" -- "$prompt"
-	else
-		scrippo "$target" "$subcmd" -- "$prompt"
+	llm --model "$model" "$prompt"
 
-craft_commit_message(provider<str> [model<str>])
+craft_commit_message(model<str>)
 	local recent stat diff header prompt raw msg
 	recent=$(git log -8 --oneline 2>/dev/null || true)
 	stat=$(git diff --cached --stat)
@@ -66,10 +50,7 @@ craft_commit_message(provider<str> [model<str>])
 		prompt="${prompt:0:MAX_PROMPT}"$'\n\n[truncated]'
 
 	prt -s dim "Generating commit message..." >&2
-	if -n "$model"
-		raw=$(ai_generate -- "$prompt" "$provider" "$model") || throw 1 "Failed to generate commit message."
-	else
-		raw=$(ai_generate -- "$prompt" "$provider") || throw 1 "Failed to generate commit message."
+	raw=$(ai_generate -- "$prompt" "$model") || throw 1 "Failed to generate commit message."
 
 	msg=$(printf '%s\n' "$raw" | awk 'NR==1 && /^```/ { next } /^```[[:alnum:]]*$/ { next } { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if (length($0) > 0) found=1; if (found) { lines[++n]=$0; if (length($0) > 0) last=n } } END { for (i=1; i<=last; i++) print lines[i] }')
 
@@ -78,7 +59,7 @@ craft_commit_message(provider<str> [model<str>])
 
 	printf '%s\n' "$msg"
 
-git_push([message<str>] [use_ai<bool=false>] [provider<str>] [model<str>])
+git_push([message<str>] [use_ai<bool=false>] [model<str>])
 	if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1
 		throw 1 "Not a git repository."
 
@@ -102,10 +83,7 @@ git_push([message<str>] [use_ai<bool=false>] [provider<str>] [model<str>])
 				throw 1 "Commit failed."
 		elif $use_ai
 			local msg tmp commit_status=0
-			if -n "$model"
-				msg=$(craft_commit_message -- "$provider" "$model") || exit 1
-			else
-				msg=$(craft_commit_message -- "$provider") || exit 1
+			msg=$(craft_commit_message -- "$model") || exit 1
 			tmp=$(mktemp)
 			trap "rm -f $(printf '%q' "$tmp")" EXIT
 			printf '%s\n' "$msg" > "$tmp"
@@ -163,33 +141,30 @@ configure()
 	] | [
 		--no-ai #? enter commit message manually even if AI is enabled
 	]
-	[-p / --provider<str>] #? AI provider override (fw, ant, oai, goog)
-	[--model<str>] #? AI model override
+	[--model<str>] #? AI model override as provider/model
 	[--configure] #? edit push configuration interactively
 )
 	if $configure
 		configure
 		return 0
 
-	local ai_enabled="" ai_provider="" ai_model=""
-	config --assign ai.enabled:ai_enabled ai.provider:ai_provider ai.model:ai_model
+	local ai_enabled="" ai_model=""
+	config --assign ai.enabled:ai_enabled ai.model:ai_model
 
 	use_ai<bool>=false
 	if $ai
 		use_ai=true
 	elif $no_ai
 		use_ai=false
-	elif -n "$provider" || -n "$model"
+	elif -n "$model"
 		use_ai=true
 	elif $ai_enabled
 		use_ai=true
 
-	if -n "$provider"
-		if [[ $provider != "$ai_provider" ]]
-			ai_model=""
-		ai_provider=$provider
-
 	if -n "$model"
 		ai_model=$model
 
-	git_push -- "$message" "$use_ai" "$ai_provider" "$ai_model"
+	if [[ $use_ai == true && -z $message && ( $ai_model != ?*/* || -z ${ai_model#*/} ) ]]
+		throw 1 "Set ai.model to provider/model with push --configure or --model."
+
+	git_push -- "$message" "$use_ai" "$ai_model"
