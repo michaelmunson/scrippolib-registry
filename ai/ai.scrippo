@@ -1,9 +1,8 @@
 #! /usr/bin/env scrippo
 @info
   --name ai
-  --version 0.2.0
+  --version 0.2.1
   --description "Ask a Fireworks-hosted model a question (ai fw <prompt>)"
-  --script
 
 @import scrippo/*
 @import scrippo/config

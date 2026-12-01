@@ -1,8 +1,8 @@
 @info
   --name shell
-  --version 0.6.6
+  --version 0.6.7
   --description "Editable command input in the calling shell"
-  --package
+  --autoload disable
 
 #? Queue editable input for the calling interactive shell. Requires scrippo-core --init.
 shell(text)
