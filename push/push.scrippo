@@ -59,7 +59,7 @@ craft_commit_message(provider<str> [model<str>])
 	stat=$(git diff --cached --stat)
 	diff=$(git diff --cached)
 
-	header="Write a git commit message for the following changes.\nMatch the style of the recent commits if they are present.\nRules:\n- One subject line, max 72 characters\n- Optional body after a blank line: 1-2 sentences focused on why, not what\n- No conventional-commit prefixes, markdown, quotes, or extra commentary\n- Output only the commit message"
+	header="Write a git commit message for the following changes.\nMatch the style of the recent commits if they are present.\nRules:\n- One subject line, max 72 characters\n- Optional body after a blank line: 1-2 sentences focused on why, not what\n- No conventional-commit prefixes, markdown, quotes, or extra commentary\n- Never name yourself as an author\n- Output only the commit message"
 	printf -v prompt '%b\n\nRecent commits:\n%s\n\nstaged summary:\n%s\n\ndiff:\n%s' "$header" "${recent:-none}" "$stat" "$diff"
 
 	if (( ${#prompt} > MAX_PROMPT ))
